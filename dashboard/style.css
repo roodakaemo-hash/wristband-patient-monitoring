@@ -218,6 +218,12 @@ a.btn-ghost { text-decoration: none; display: inline-block; }
 
 /* ---------- wristband list (several devices, demo simulation) ---------- */
 .sim-ctl { display: flex; gap: 10px; align-items: center; }
+.dc-search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.dc-search input { width: 9.5em; margin-left: 6px; }
+#dc-card { margin-top: 16px; }
+#p-done { margin-top: 8px; }
+#p-done:empty { display: none; }
+#p-done a, #dc-rows a { color: var(--accent); }
 .sim-status { color: var(--muted); font-size: 13px; }
 .dev-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); }
 .dev-card {

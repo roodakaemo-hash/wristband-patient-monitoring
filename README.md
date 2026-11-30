@@ -87,6 +87,22 @@ and month), birth date from a calendar (the age is calculated), sex, room and st
 condition, allergies, medications, doctor and notes are optional. Every field is checked on the page
 and again on the server.
 
+Every reading, alert, care note and AI review is stored with the patient's CPR, so two patients on the
+same wristband never mix. A wristband without a patient raises no alerts.
+
+## Discharge
+
+When a patient is done with the wristband, press **Discharge** on the patient page. The system:
+
+1. saves the patient's log as a **PDF** (record, summary, hourly averages, alerts, care notes, AI reviews)
+   and a **CSV** (every reading, alert, note and review, for Excel) in `backend/exports/<CPR>/`,
+2. keeps all the data in the database under the CPR,
+3. clears the patient from the wristband, so it is free for the next patient.
+
+The **Discharge logs** card on the main page lists every log (search by CPR) with links to the files.
+If the same patient (same CPR) gets a wristband again, their earlier history shows again.
+The `exports` folder holds patient data: never upload it.
+
 ## AI patient review (optional)
 
 The review is off until an Anthropic API key is added:
@@ -126,7 +142,7 @@ first, because it holds the port. If no port shows, double-tap the reset button.
 python -m pytest backend -q
 ```
 
-154 automated tests: alert rules, input checks, login and roles, patient records, several wristbands,
+162 automated tests: alert rules, input checks, login and roles, patient records, discharge, several wristbands,
 the simulator and the AI review (with a fake API, so no key is needed).
 
 ## Folders
@@ -136,7 +152,7 @@ the simulator and the AI review (with a fake API, so no key is needed).
 | `firmware/wristband` | Main firmware |
 | `firmware/test_*`, `diag_*`, `i2c_scan` | One-sensor test sketches |
 | `gateway` | Receives packets (BLE or USB) and forwards them. Packet format: `protocol.md` |
-| `backend` | FastAPI server, SQLite database, alert rules (`alerts.py`), login (`auth.py`), checks, simulator, AI review |
+| `backend` | FastAPI server, SQLite database, alert rules (`alerts.py`), login (`auth.py`), checks, discharge logs (`discharge.py`), simulator, AI review |
 | `dashboard` | Web pages served by the backend (sign-in, list, patient page, admin page) |
 | `tools` | Account tool, alert simulator, serial reader |
 | `cad` | 3D model of the board and the proposed case (scripts, STL files, previews) |

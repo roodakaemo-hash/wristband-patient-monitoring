@@ -149,6 +149,12 @@ class AlertEngine:
                               f"No data from wristband for {OFFLINE_S} s",
                               self.last_seen, now))
 
+    def end_all(self, now: float, note: str):
+        """Close every active alert and pending timer (used when the patient is discharged)."""
+        for key in list(self.active):
+            self._resolve(key, now, note)
+        self.since.clear()
+
     def ack(self, key: str, now: float, by: str = "") -> bool:
         a = self.active.get(key)
         if a is None:

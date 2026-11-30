@@ -18,12 +18,13 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import Body, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import ai
 import auth
+import discharge
 import patient_rules
 import security
 import simulator
@@ -81,7 +82,39 @@ if db.execute("SELECT COUNT(*) FROM devices WHERE id = ?", (DEFAULT_DEVICE,)).fe
     db.execute(f"INSERT INTO devices (id, simulated, {', '.join(LEGACY_FIELDS)}, updated) "
                f"VALUES (?, 0, {', '.join('?' * len(LEGACY_FIELDS))}, ?)",
                (DEFAULT_DEVICE, *(old or (None,) * (len(LEGACY_FIELDS) + 1))))
+# Every reading, event, note and AI review is linked to the patient's National ID (CPR), so a patient's data never
+# mixes with the next patient on the same wristband, and stays in the database after discharge.
+if "admitted" not in [c[1] for c in db.execute("PRAGMA table_info(devices)")]:
+    db.execute("ALTER TABLE devices ADD COLUMN admitted REAL")              # when the current patient was added
+for _table in ("vitals", "events", "patient_notes", "ai_reviews"):
+    if "national_id" not in [c[1] for c in db.execute(f"PRAGMA table_info({_table})")]:
+        db.execute(f"ALTER TABLE {_table} ADD COLUMN national_id TEXT")
+        # one-time upgrade: rows recorded so far belong to the wristband's current patient
+        db.execute(f"UPDATE {_table} SET national_id = (SELECT d.national_id FROM devices d "
+                   f"WHERE d.id = {_table}.device)")
+db.execute("CREATE INDEX IF NOT EXISTS vitals_cpr_ts ON vitals(national_id, ts)")
+db.executescript("""
+CREATE TABLE IF NOT EXISTS discharges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, device TEXT, national_id TEXT, name TEXT, admitted REAL,
+  by_user TEXT, readings INTEGER, pdf TEXT, csv TEXT);
+CREATE INDEX IF NOT EXISTS discharges_cpr ON discharges(national_id);
+""")
 db.commit()
+
+
+def current_cpr(device):
+    """National ID (CPR) of the patient on this wristband now, or None (no patient)."""
+    row = db.execute("SELECT national_id FROM devices WHERE id = ?", (device,)).fetchone()
+    return row[0] if row else None
+
+
+def scope(device):
+    """SQL condition + parameters for 'this patient's data': everything with the current patient's CPR (also from
+    earlier stays and other wristbands), or, with no patient on the wristband, its rows that have no patient."""
+    cpr = current_cpr(device)
+    if cpr:
+        return "national_id = ?", (cpr,)
+    return "device = ? AND national_id IS NULL", (device,)
 
 
 class DeviceRuntime:
@@ -96,8 +129,9 @@ class DeviceRuntime:
         self.last_valid: dict = {}
 
     def _log(self, action, alert, now, note):
-        db.execute("INSERT INTO events (ts, action, alert_key, level, message, note, device) "
-                   "VALUES (?,?,?,?,?,?,?)", (now, action, alert.key, alert.level, alert.message, note, self.device))
+        db.execute("INSERT INTO events (ts, action, alert_key, level, message, note, device, national_id) "
+                   "VALUES (?,?,?,?,?,?,?,?)", (now, action, alert.key, alert.level, alert.message, note, self.device,
+                                                current_cpr(self.device)))
         db.commit()
 
 
@@ -131,7 +165,8 @@ async def ticker():
         with lock:
             now = time.time()
             for r in list(runtimes.values()):
-                r.engine.tick(now)
+                if current_cpr(r.device):                # a free wristband (no patient) raises no alerts
+                    r.engine.tick(now)
 
 
 SIM = None   # set below, once process_packet exists
@@ -283,6 +318,7 @@ def _finite(x: float, lo: float, hi: float) -> float:
 def process_packet(device: str, msg: dict, now: float):
     """Store a validated packet and run the device's alert engine. Caller holds `lock`."""
     r = rt(device)
+    cpr = current_cpr(device)
     if msg["kind"] == "vitals":
         # Sleep mode changes go into the event log so they can be seen afterwards.
         was_asleep = bool(r.latest.get("sleep")) if r.latest else None   # None = first packet
@@ -292,8 +328,8 @@ def process_packet(device: str, msg: dict, now: float):
                 text = "Wristband went to sleep (no skin contact or movement for 2 min)"
             else:
                 text = f"Wristband woke up ({'skin contact' if msg.get('contact') else 'movement'})"
-            db.execute("INSERT INTO events (ts, action, alert_key, level, message, note, device) "
-                       "VALUES (?,?,?,?,?,?,?)", (now, "info", "sleep", "info", text, "", device))
+            db.execute("INSERT INTO events (ts, action, alert_key, level, message, note, device, national_id) "
+                       "VALUES (?,?,?,?,?,?,?,?)", (now, "info", "sleep", "info", text, "", device, cpr))
         r.latest.clear()
         r.latest.update(msg, ts=now)
         for field in ("hr", "spo2", "temp_c"):
@@ -301,15 +337,20 @@ def process_packet(device: str, msg: dict, now: float):
                 r.last_valid[field] = {"value": msg[field], "ts": now}
         db.execute(
             "INSERT INTO vitals (ts, seq, hr, spo2, temp_c, battery_pct, battery_mv, ir, activity_mg, "
-            "contact, settling, moving, charging, device) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "contact, settling, moving, charging, device, national_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (now, msg.get("seq"), msg.get("hr"), msg.get("spo2"), msg.get("temp_c"),
              msg.get("battery_pct"), msg.get("battery_mv"), msg.get("ir"), msg.get("activity_mg"),
              int(bool(msg.get("contact"))), int(bool(msg.get("settling"))),
-             int(bool(msg.get("moving"))), int(bool(msg.get("charging"))), device))
+             int(bool(msg.get("moving"))), int(bool(msg.get("charging"))), device, cpr))
         db.commit()
-        r.engine.on_vitals(msg, now)
-    else:
+        if cpr:
+            r.engine.on_vitals(msg, now)
+        else:
+            r.engine.last_seen = now          # still shown as online, but no alerts without a patient
+    elif cpr:
         r.engine.on_event(msg, now)
+    else:
+        r.engine.last_seen = now
 
 
 def device_for_hw(hw, now):
@@ -421,10 +462,11 @@ def history(minutes: float = 30, device: str = DEFAULT_DEVICE):
     bucket = max(1, int(minutes * 60 / 600))     # at most ~600 points per series
     since = time.time() - minutes * 60
     with lock:
+        where, params = scope(device)
         rows = db.execute(
-            """SELECT CAST(ts / ? AS INTEGER) * ? AS t, AVG(hr), AVG(spo2), AVG(temp_c), AVG(activity_mg)
-               FROM vitals WHERE device = ? AND ts >= ? GROUP BY CAST(ts / ? AS INTEGER) ORDER BY t""",
-            (bucket, bucket, device, since, bucket)).fetchall()
+            f"""SELECT CAST(ts / ? AS INTEGER) * ? AS t, AVG(hr), AVG(spo2), AVG(temp_c), AVG(activity_mg)
+               FROM vitals WHERE {where} AND ts >= ? GROUP BY CAST(ts / ? AS INTEGER) ORDER BY t""",
+            (bucket, bucket, *params, since, bucket)).fetchall()
     return {"bucket_s": bucket, "since": since,
             "points": [dict(zip(("t", "hr", "spo2", "temp_c", "activity_mg"), r)) for r in rows]}
 
@@ -433,8 +475,9 @@ def history(minutes: float = 30, device: str = DEFAULT_DEVICE):
 def events(limit: int = 50, device: str = DEFAULT_DEVICE):
     check_device(device)
     with lock:
-        rows = db.execute("SELECT id, ts, action, alert_key, level, message, note FROM events WHERE device = ? "
-                          "ORDER BY id DESC LIMIT ?", (device, max(1, min(limit, 500)))).fetchall()
+        where, params = scope(device)
+        rows = db.execute(f"SELECT id, ts, action, alert_key, level, message, note FROM events WHERE {where} "
+                          "ORDER BY id DESC LIMIT ?", (*params, max(1, min(limit, 500)))).fetchall()
     return [dict(zip(("id", "ts", "action", "key", "level", "message", "note"), r)) for r in rows]
 
 
@@ -450,7 +493,9 @@ def notifications(limit: int = 60):
             f"""SELECT e.id, e.ts, e.device, d.name, d.room, d.simulated, e.action, e.alert_key, e.level,
                        e.message, e.note
                 FROM events e JOIN devices d ON d.id = e.device
-                WHERE (e.action != 'info' OR e.alert_key = 'registered') AND e.device IN ({','.join('?' * len(shown))})
+                WHERE (e.action != 'info' OR e.alert_key = 'registered')
+                  AND e.device IN ({','.join('?' * len(shown))})
+                  AND e.national_id IS d.national_id         -- only the current patient's alerts (not discharged ones)
                 ORDER BY e.id DESC LIMIT ?""", (*shown, max(1, min(limit, 200)))).fetchall()
     return [dict(zip(("id", "ts", "device", "name", "room", "simulated", "action", "key", "level",
                       "message", "note"), (*r[:5], bool(r[5]), *r[6:]))) for r in rows]
@@ -545,23 +590,112 @@ def put_patient(request: Request, body: dict = Body(...), device: str = DEFAULT_
     except ValueError as e:
         raise HTTPException(400, str(e))
     age = current_age(data["birth_date"])
+    now = time.time()
     with lock:
         if db.execute("SELECT 1 FROM devices WHERE national_id = ? AND id != ? AND simulated = 0",
                       (data["national_id"], device)).fetchone():
             raise HTTPException(409, "Another wristband already has a patient with this National ID (CPR)")
-        db.execute(f"UPDATE devices SET {', '.join(f + ' = ?' for f in PATIENT_FIELDS)}, age = ?, updated = ? "
-                   f"WHERE id = ?", (*[data[f] for f in PATIENT_FIELDS], age, time.time(), device))
+        old_cpr, admitted = db.execute("SELECT national_id, admitted FROM devices WHERE id = ?", (device,)).fetchone()
+        if not old_cpr:
+            admitted = now                          # a new patient on this wristband: from now on, data is theirs
+            action = "patient admitted"
+        elif old_cpr != data["national_id"]:
+            # A corrected CPR (typing mistake): this stay's data moves to the corrected number. A different patient
+            # must be added only after the current one is discharged.
+            for table in ("vitals", "events", "patient_notes", "ai_reviews"):
+                db.execute(f"UPDATE {table} SET national_id = ? WHERE national_id = ? AND device = ? AND ts >= ?",
+                           (data["national_id"], old_cpr, device, admitted or 0))
+            action = "patient CPR corrected"
+        else:
+            action = "patient record changed"
+        db.execute(f"UPDATE devices SET {', '.join(f + ' = ?' for f in PATIENT_FIELDS)}, age = ?, updated = ?, "
+                   f"admitted = ? WHERE id = ?", (*[data[f] for f in PATIENT_FIELDS], age, now, admitted, device))
         db.commit()
-        AUTH.audit(request.state.user["username"], "patient record changed", device)
+        AUTH.audit(request.state.user["username"], action, device)
         return read_patient(device)
+
+
+# ---------- discharge: export the patient's log (PDF + CSV, by CPR) and free the wristband ----------
+@app.post("/api/patient/discharge")
+def discharge_patient(request: Request, device: str = DEFAULT_DEVICE):
+    check_device(device)
+    user = request.state.user
+    now = time.time()
+    with lock:
+        record = read_patient(device)
+        cpr = record["national_id"]
+        if not cpr:
+            raise HTTPException(400, "This wristband has no patient to discharge")
+        admitted = db.execute("SELECT admitted FROM devices WHERE id = ?", (device,)).fetchone()[0]
+        since = admitted or 0                                   # this stay only (older stays were exported before)
+        cols = {"vitals": ("ts", "device", "hr", "spo2", "temp_c", "activity_mg", "battery_pct", "contact", "moving"),
+                "events": ("ts", "device", "action", "level", "message", "note"),
+                "patient_notes": ("ts", "device", "author", "text"),
+                "ai_reviews": ("ts", "device", "hours", "model", "text")}
+        data = {t: [dict(zip(c, row)) for row in db.execute(
+            f"SELECT {', '.join(c)} FROM {t} WHERE national_id = ? AND ts >= ? ORDER BY ts", (cpr, since))]
+            for t, c in cols.items()}
+        info = {"record": record, "device": device, "admitted": admitted, "discharged": now,
+                "by": user["display_name"]}
+        try:
+            pdf, csv_path = discharge.export(info, data["vitals"], data["events"], data["patient_notes"],
+                                             data["ai_reviews"])
+        except Exception as e:                     # nothing has changed yet, so the patient simply stays
+            raise HTTPException(500, f"The discharge log could not be saved ({type(e).__name__}); "
+                                     "the patient was not discharged")
+        # Active alerts end with the stay. They are closed before the record is cleared, so they keep the CPR.
+        rt(device).engine.end_all(now, "patient discharged")
+        db.execute("INSERT INTO events (ts, action, alert_key, level, message, note, device, national_id) "
+                   "VALUES (?,?,?,?,?,?,?,?)", (now, "info", "discharged", "info",
+                                                f"Patient discharged from wristband {device}",
+                                                f"by {user['display_name']}", device, cpr))
+        cur = db.execute("INSERT INTO discharges (ts, device, national_id, name, admitted, by_user, readings, pdf, csv) "
+                         "VALUES (?,?,?,?,?,?,?,?,?)", (now, device, cpr, record["name"], admitted,
+                                                        user["display_name"], len(data["vitals"]), str(pdf),
+                                                        str(csv_path)))
+        db.execute(f"UPDATE devices SET {', '.join(f + ' = NULL' for f in PATIENT_FIELDS)}, age = NULL, "
+                   f"admitted = NULL, updated = ? WHERE id = ?", (now, device))
+        db.commit()
+        AUTH.audit(user["username"], "patient discharged", f"{device}, CPR {cpr}")
+        return {"id": cur.lastrowid, "national_id": cpr, "pdf": pdf.name, "csv": csv_path.name,
+                "folder": str(pdf.parent), "readings": len(data["vitals"])}
+
+
+@app.get("/api/discharges")
+def discharges(national_id: Optional[str] = None, limit: int = 50):
+    """Saved discharge logs, newest first; optionally only one patient's (by CPR)."""
+    if national_id is not None and not re.fullmatch(r"\d{9}", national_id):
+        raise HTTPException(400, "National ID (CPR) must be 9 digits")
+    with lock:
+        where, params = ("WHERE national_id = ?", (national_id,)) if national_id else ("", ())
+        rows = db.execute(f"SELECT id, ts, device, national_id, name, admitted, by_user, readings, pdf, csv "
+                          f"FROM discharges {where} ORDER BY id DESC LIMIT ?",
+                          (*params, max(1, min(limit, 200)))).fetchall()
+    keys = ("id", "ts", "device", "national_id", "name", "admitted", "by", "readings", "pdf", "csv")
+    return [{**dict(zip(keys, r)), "pdf": Path(r[8]).name, "csv": Path(r[9]).name} for r in rows]
+
+
+@app.get("/api/discharges/{log_id}/{kind}")
+def discharge_file(log_id: int, kind: Literal["pdf", "csv"], request: Request):
+    with lock:
+        row = db.execute(f"SELECT {kind}, national_id FROM discharges WHERE id = ?", (log_id,)).fetchone()
+        if row:
+            AUTH.audit(request.state.user["username"], "discharge log opened", f"CPR {row[1]} ({kind})")
+    path = Path(row[0]).resolve() if row else None
+    if path is None or not path.is_file() or discharge.EXPORT_DIR.resolve() not in path.parents:
+        raise HTTPException(404, "no such discharge log")
+    media = "application/pdf" if kind == "pdf" else "text/csv; charset=utf-8"
+    return FileResponse(path, media_type=media, filename=path.name,
+                        content_disposition_type="inline" if kind == "pdf" else "attachment")
 
 
 @app.get("/api/patient/notes")
 def get_notes(limit: int = 50, device: str = DEFAULT_DEVICE):
     check_device(device)
     with lock:
-        rows = db.execute("SELECT id, ts, author, text FROM patient_notes WHERE device = ? ORDER BY id DESC LIMIT ?",
-                          (device, max(1, min(limit, 500)))).fetchall()
+        where, params = scope(device)
+        rows = db.execute(f"SELECT id, ts, author, text FROM patient_notes WHERE {where} ORDER BY id DESC LIMIT ?",
+                          (*params, max(1, min(limit, 500)))).fetchall()
     return [dict(zip(("id", "ts", "author", "text"), r)) for r in rows]
 
 
@@ -580,8 +714,8 @@ def add_note(request: Request, body: dict = Body(...), device: str = DEFAULT_DEV
     with lock:
         if db.execute("SELECT COUNT(*) FROM patient_notes").fetchone()[0] >= MAX_NOTES:
             raise HTTPException(507, "note limit reached")
-        cur = db.execute("INSERT INTO patient_notes (ts, author, text, device) VALUES (?,?,?,?)",
-                         (time.time(), author, text, device))
+        cur = db.execute("INSERT INTO patient_notes (ts, author, text, device, national_id) VALUES (?,?,?,?,?)",
+                         (time.time(), author, text, device, current_cpr(device)))
         db.commit()
     return {"ok": True, "id": cur.lastrowid}
 
@@ -596,8 +730,9 @@ def ai_status():
 def ai_reviews(limit: int = 5, device: str = DEFAULT_DEVICE):
     check_device(device)
     with lock:
-        rows = db.execute("SELECT id, ts, hours, model, text FROM ai_reviews WHERE device = ? ORDER BY id DESC LIMIT ?",
-                          (device, max(1, min(limit, 50)))).fetchall()
+        where, params = scope(device)
+        rows = db.execute(f"SELECT id, ts, hours, model, text FROM ai_reviews WHERE {where} ORDER BY id DESC LIMIT ?",
+                          (*params, max(1, min(limit, 50)))).fetchall()
     return [dict(zip(("id", "ts", "hours", "model", "text"), r)) for r in rows]
 
 
@@ -606,14 +741,15 @@ def review_context(hours: float, now: float, device: str = DEFAULT_DEVICE):
     since = now - hours * 3600
     with lock:
         patient = read_patient(device)
+        where, params = scope(device)
         notes = [dict(zip(("ts", "author", "text"), r)) for r in db.execute(
-            "SELECT ts, author, text FROM patient_notes WHERE device = ? AND ts >= ? ORDER BY ts", (device, since))]
+            f"SELECT ts, author, text FROM patient_notes WHERE {where} AND ts >= ? ORDER BY ts", (*params, since))]
         vitals = [dict(zip(("ts", "hr", "spo2", "temp_c", "activity_mg", "battery_pct", "contact", "moving"), r))
                   for r in db.execute("SELECT ts, hr, spo2, temp_c, activity_mg, battery_pct, contact, moving "
-                                      "FROM vitals WHERE device = ? AND ts >= ? ORDER BY ts", (device, since))]
+                                      f"FROM vitals WHERE {where} AND ts >= ? ORDER BY ts", (*params, since))]
         events = [dict(zip(("ts", "action", "level", "message", "note"), r)) for r in db.execute(
-            "SELECT ts, action, level, message, note FROM events WHERE device = ? AND ts >= ? ORDER BY ts",
-            (device, since))]
+            f"SELECT ts, action, level, message, note FROM events WHERE {where} AND ts >= ? ORDER BY ts",
+            (*params, since))]
     for k in ("name", "room", "birth_date", "national_id"):         # identifying details stay on the laptop (age is sent)
         patient.pop(k, None)
     return ai.build_context(patient, notes, vitals, events, hours, now)
@@ -652,8 +788,8 @@ def ai_review(request: Request, body: dict = Body(default={}), device: str = DEF
     finally:
         _ai_busy.release()
     with lock:
-        cur = db.execute("INSERT INTO ai_reviews (ts, hours, model, text, device) VALUES (?,?,?,?,?)",
-                         (now, hours, model, text, device))
+        cur = db.execute("INSERT INTO ai_reviews (ts, hours, model, text, device, national_id) VALUES (?,?,?,?,?,?)",
+                         (now, hours, model, text, device, current_cpr(device)))
         db.commit()
     return {"id": cur.lastrowid, "ts": now, "hours": hours, "model": model, "text": text}
 

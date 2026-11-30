@@ -58,4 +58,49 @@ $("#sim-run").addEventListener("click", async (e) => {
   finally { btn.disabled = false; refreshDevices(); refreshNotifLog(); }
 });
 
-boot(() => {});
+// ---------- discharge logs (PDF + CSV by CPR) ----------
+let dcFilter = "";
+async function refreshDischarges() {
+  let rows;
+  try { rows = await getJSON("/api/discharges?limit=50" + (dcFilter ? "&national_id=" + dcFilter : "")); }
+  catch { $("#dc-err").textContent = "Could not load the discharge logs."; return; }
+  $("#dc-err").textContent = "";
+  const body = $("#dc-rows");
+  const sig = JSON.stringify([dcFilter, rows.map((d) => d.id)]);
+  if (sig === body.dataset.sig) return;            // unchanged: keep the table (and the keyboard focus)
+  body.dataset.sig = sig;
+  body.replaceChildren();
+  if (!rows.length) {
+    const tr = document.createElement("tr"); const td = document.createElement("td");
+    td.colSpan = 4; td.textContent = dcFilter ? `No discharge logs for CPR ${dcFilter}` : "No patients discharged yet";
+    tr.append(td); body.append(tr); return;
+  }
+  const day = (ts) => new Date(ts * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+  for (const d of rows) {
+    const tr = document.createElement("tr");
+    const stay = d.admitted ? `${day(d.admitted)} to ${day(d.ts)} · ${d.device}` : `until ${day(d.ts)} · ${d.device}`;
+    for (const c of [d.national_id, d.name || "-", stay]) {
+      const td = document.createElement("td"); td.textContent = c; tr.append(td);
+    }
+    const td = document.createElement("td");
+    for (const kind of ["pdf", "csv"]) {
+      const a = document.createElement("a");
+      a.href = `/api/discharges/${d.id}/${kind}`;
+      a.textContent = kind.toUpperCase();
+      if (kind === "pdf") a.target = "_blank";
+      td.append(a, kind === "pdf" ? " · " : "");
+    }
+    tr.append(td);
+    body.append(tr);
+  }
+}
+$("#dc-search").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = e.currentTarget.cpr.value.replace(/\s+/g, "");
+  if (v && !/^\d{9}$/.test(v)) { $("#dc-err").textContent = "National ID (CPR) must be exactly 9 digits"; return; }
+  dcFilter = v;
+  refreshDischarges();
+});
+$("#dc-all").addEventListener("click", () => { dcFilter = ""; $("#dc-search").cpr.value = ""; refreshDischarges(); });
+
+boot(() => { refreshDischarges(); setInterval(refreshDischarges, 15000); });

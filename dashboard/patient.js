@@ -170,6 +170,8 @@ async function refreshPatient() {
   st.hidden = !patient.status;
   st.textContent = patient.status || "";
   st.className = "badge " + ({ "Stable": "b-ok", "Under observation": "b-watch", "Serious": "b-warn", "Critical": "b-crit" }[patient.status] || "");
+  $("#p-discharge").hidden = !patient.national_id;
+  $("#p-edit").textContent = patient.national_id ? "Edit patient" : "Add patient";
   const grid = $("#p-grid");
   grid.replaceChildren();
   for (const [k, label] of P_LABELS) {
@@ -253,7 +255,40 @@ form.addEventListener("submit", async (e) => {
   } catch { $("#p-err").textContent = "Backend not reachable."; return; }
   if (!r.ok) { $("#p-err").textContent = errText(await r.json().catch(() => ({})), "Could not save."); return; }
   dlg.close();
-  refreshPatient(); refreshDevices();
+  $("#p-done").textContent = "";
+  // the page shows the data of the patient's CPR, so a returning patient's earlier history appears again
+  refreshPatient(); refreshDevices(); refreshHistory(); refreshLog(); refreshNotes(); refreshAI();
+});
+
+// ---------- discharge: save the log (PDF + CSV by CPR) and free the wristband ----------
+const dcDlg = $("#dc-dialog");
+$("#p-discharge").addEventListener("click", () => {
+  $("#dc-text").textContent = `Discharge ${patient.name || "this patient"} (CPR ${patient.national_id}) from wristband ${device}?`;
+  $("#dc-err").textContent = "";
+  $("#dc-ok").disabled = false;
+  dcDlg.showModal();
+});
+$("#dc-cancel").addEventListener("click", () => dcDlg.close());
+$("#dc-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#dc-ok").disabled = true;
+  let r;
+  try { r = await fetch(q("/api/patient/discharge"), { method: "POST" }); }
+  catch { $("#dc-err").textContent = "Backend not reachable."; $("#dc-ok").disabled = false; return; }
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) { $("#dc-err").textContent = errText(out, "Could not discharge."); $("#dc-ok").disabled = false; return; }
+  dcDlg.close();
+  // links to the saved files (they are also in backend/exports/<CPR>/ on this computer)
+  const done = $("#p-done");
+  done.replaceChildren(`Discharged. Log saved (${out.readings} readings): `);
+  for (const kind of ["pdf", "csv"]) {
+    const a = document.createElement("a");
+    a.href = `/api/discharges/${out.id}/${kind}`;
+    a.textContent = out[kind];
+    if (kind === "pdf") a.target = "_blank";
+    done.append(a, kind === "pdf" ? " · " : "");
+  }
+  refreshPatient(); refreshState(); refreshHistory(); refreshLog(); refreshNotes(); refreshAI(); refreshDevices();
 });
 
 // ---------- care notes ----------

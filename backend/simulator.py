@@ -155,9 +155,9 @@ class Simulator:
         for d in DEVICES:
             p = d["patient"]
             age = patient_rules.age_from(date.fromisoformat(p["birth_date"]))
-            self.db.execute(f"INSERT OR REPLACE INTO devices (id, simulated, {', '.join(fields)}, age, updated) "
-                            f"VALUES (?, 1, {', '.join('?' * len(fields))}, ?, ?)",
-                            (d["id"], *[p[f] for f in fields], age, time.time()))
+            self.db.execute(f"INSERT OR REPLACE INTO devices (id, simulated, {', '.join(fields)}, age, updated, admitted) "
+                            f"VALUES (?, 1, {', '.join('?' * len(fields))}, ?, ?, ?)",
+                            (d["id"], *[p[f] for f in fields], age, time.time(), time.time()))
         self.db.commit()
 
     def start(self):

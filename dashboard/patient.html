@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Patient · Wristband Monitor</title>
   <!-- ?v= forces browsers that cached an older version to load this one. Bump it after changes. -->
-  <link rel="stylesheet" href="style.css?v=2026-11-30c">
+  <link rel="stylesheet" href="style.css?v=2026-11-30d">
 </head>
 <body data-page="patient">
   <header>
@@ -39,10 +39,28 @@
         <div class="p-right">
           <span id="p-status" class="badge" hidden></span>
           <button id="p-edit" class="btn-ghost" type="button">Edit patient</button>
+          <button id="p-discharge" class="btn-ghost" type="button" hidden>Discharge</button>
         </div>
       </div>
       <dl class="p-grid" id="p-grid"></dl>
+      <p class="sub" id="p-done" role="status"></p>
     </section>
+
+    <!-- Discharge: saves the patient's log (PDF + CSV, by CPR) on this computer and frees the wristband. -->
+    <dialog id="dc-dialog">
+      <form id="dc-form" method="dialog">
+        <h2>Discharge patient</h2>
+        <p id="dc-text"></p>
+        <p class="sub">The log is saved as PDF and CSV on this computer, named by the National ID (CPR). The data
+          stays in the system under the CPR and shows again if the same patient gets a wristband later. The
+          wristband is then free for the next patient.</p>
+        <p class="form-err" id="dc-err" role="alert"></p>
+        <div class="form-actions">
+          <button type="button" class="btn-ghost" id="dc-cancel">Cancel</button>
+          <button type="submit" class="btn-primary" id="dc-ok">Discharge and save log</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="p-dialog">
       <form id="p-form" method="dialog">
@@ -189,7 +207,7 @@
     </aside>
   </main>
 
-  <script src="common.js?v=2026-11-30c"></script>
-  <script src="patient.js?v=2026-11-30c"></script>
+  <script src="common.js?v=2026-11-30d"></script>
+  <script src="patient.js?v=2026-11-30d"></script>
 </body>
 </html>

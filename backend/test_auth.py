@@ -196,10 +196,11 @@ def test_audit_log_records_who_did_what(client, make_client):
     client.put("/api/patient", json=patient())
     actions = [(r["username"], r["action"]) for r in client.get("/api/admin/audit").json()]
     assert ("admin1", "login") in actions and ("admin1", "user created") in actions
-    assert ("nurse.a", "login failed") in actions and ("admin1", "patient record changed") in actions
+    assert ("nurse.a", "login failed") in actions and ("admin1", "patient admitted") in actions
 
 
 def test_ack_records_who(client, app_mod):
+    client.put("/api/patient", json=patient())                  # alerts need a patient on the wristband
     client.post("/api/ingest", json={"kind": "event", "type": "fall", "seq": 1, "peak_g": 3.0, "uptime_ms": 0})
     assert client.post("/api/alerts/fall/ack").status_code == 200
     notes = [e["note"] for e in client.get("/api/events").json()]

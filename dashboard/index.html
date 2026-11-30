@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wristband Monitor</title>
   <!-- ?v= forces browsers that cached an older version to load this one. Bump it after changes. -->
-  <link rel="stylesheet" href="style.css?v=2026-11-30c">
+  <link rel="stylesheet" href="style.css?v=2026-11-30d">
 </head>
 <body data-page="list">
   <header>
@@ -41,6 +41,26 @@
       <p class="sub" id="dev-hint">Select a wristband to open the patient's page: details, live values, history, notes and AI review.</p>
     </section>
 
+    <!-- Logs of discharged patients (PDF + CSV), saved on this computer and named by the National ID (CPR). -->
+    <section class="card" id="dc-card">
+      <div class="card-head">
+        <h2>Discharge logs</h2>
+        <form id="dc-search" class="dc-search" role="search">
+          <label>National ID (CPR) <input name="cpr" inputmode="numeric" maxlength="9" pattern="[0-9]{9}"
+            autocomplete="off" placeholder="9 digits"></label>
+          <button type="submit" class="btn-ghost">Search</button>
+          <button type="button" class="btn-ghost" id="dc-all">Show all</button>
+        </form>
+      </div>
+      <div class="log-wrap">
+        <table class="dev-table" aria-label="Discharge logs">
+          <thead><tr><th>National ID (CPR)</th><th>Name</th><th>Stay</th><th>Log</th></tr></thead>
+          <tbody id="dc-rows"></tbody>
+        </table>
+      </div>
+      <p class="form-err" id="dc-err" role="alert"></p>
+    </section>
+
     </div>
 
     <!-- Right side: every alert of every wristband. Several can be active at once. -->
@@ -55,7 +75,7 @@
     </aside>
   </main>
 
-  <script src="common.js?v=2026-11-30c"></script>
-  <script src="list.js?v=2026-11-30c"></script>
+  <script src="common.js?v=2026-11-30d"></script>
+  <script src="list.js?v=2026-11-30d"></script>
 </body>
 </html>

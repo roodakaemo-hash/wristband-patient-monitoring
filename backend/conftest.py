@@ -15,11 +15,12 @@ PATIENT = {"name": "Test Patient", "national_id": "580312345", "birth_date": "19
 
 def patient(**kw):
     return {**PATIENT, **kw}
-MODULES = ("app", "security", "auth")
+MODULES = ("app", "security", "auth", "discharge")
 
 
 def _fresh_app(tmp_path, monkeypatch):
     monkeypatch.setenv("WRISTBAND_DB", str(tmp_path / "test.db"))
+    monkeypatch.setenv("WRISTBAND_EXPORTS", str(tmp_path / "exports"))      # discharge logs never go to backend/
     monkeypatch.setenv("WRISTBAND_TOKEN_FILE", str(tmp_path / "token.txt"))
     monkeypatch.setenv("WRISTBAND_PBKDF2_ITERS", "1000")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
