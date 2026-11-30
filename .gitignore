@@ -1,0 +1,23 @@
+# secrets and local data: never commit
+backend/secrets.env
+backend/ingest_token.txt
+backend/initial_accounts.txt
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# documents (reports, photos, video)
+docs/
+
+# report-building tools (not part of the system)
+tools/report_rebuild/
+tools/make_report.py
+tools/patch_final_report.py
+
+# Python / editor clutter
+__pycache__/
+*.pyc
+.pytest_cache/
+.vscode/
+.idea/

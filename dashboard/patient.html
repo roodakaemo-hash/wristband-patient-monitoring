@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Patient · Wristband Monitor</title>
+  <!-- ?v= forces browsers that cached an older version to load this one. Bump it after changes. -->
+  <link rel="stylesheet" href="style.css?v=2026-11-30c">
+</head>
+<body data-page="patient">
+  <header>
+    <div class="title">
+      <h1>Wristband Monitor</h1>
+      <span class="sub">Early-warning support tool. Not a diagnostic device.</span>
+    </div>
+    <div class="head-right">
+      <a class="btn-ghost" id="back" href="/">← All wristbands</a>
+      <span id="conn" class="pill pill-wait" hidden>Waiting for data</span>
+      <button id="sound" class="btn-ghost" type="button" aria-pressed="false">Sound off</button>
+      <span class="who" id="who"></span>
+      <a class="btn-ghost" id="admin-link" href="/admin.html" hidden>Admin</a>
+      <button id="logout" class="btn-ghost" type="button">Log out</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <div class="col-main" id="detail">
+    <div class="detail-bar">
+      <h2 id="d-title">Loading...</h2>
+    </div>
+    <div id="detail-body">
+
+    <section class="card patient" id="patient">
+      <div class="card-head">
+        <div>
+          <h2 id="p-name">No patient recorded</h2>
+          <div class="p-meta" id="p-meta">Add the patient's details and condition.</div>
+        </div>
+        <div class="p-right">
+          <span id="p-status" class="badge" hidden></span>
+          <button id="p-edit" class="btn-ghost" type="button">Edit patient</button>
+        </div>
+      </div>
+      <dl class="p-grid" id="p-grid"></dl>
+    </section>
+
+    <dialog id="p-dialog">
+      <form id="p-form" method="dialog">
+        <h2>Patient details</h2>
+        <div class="form-grid">
+          <label>Name * <input name="name" autocomplete="off" maxlength="80" required
+            placeholder="e.g. Fatima Ahmed"></label>
+          <label>National ID (CPR) * <input name="national_id" autocomplete="off" inputmode="numeric" required
+            maxlength="9" pattern="[0-9]{9}" placeholder="9 digits, e.g. 580312345"></label>
+          <label><span>Birth date * <span class="age-out" id="p-age"></span></span>
+            <input name="birth_date" type="date" required></label>
+          <label>Sex *
+            <select name="sex" required><option value=""></option><option>Male</option><option>Female</option></select>
+          </label>
+          <label>Room / bed * <input name="room" autocomplete="off" maxlength="20" required
+            placeholder="e.g. 204-A"></label>
+          <label class="wide">Condition / diagnosis <input name="condition" autocomplete="off" maxlength="300"
+            placeholder="e.g. post-operative recovery, COPD, heart failure"></label>
+          <label>Status *
+            <select name="status" required>
+              <option value=""></option><option>Stable</option><option>Under observation</option>
+              <option>Serious</option><option>Critical</option>
+            </select>
+          </label>
+          <label>Doctor <input name="doctor" autocomplete="off" maxlength="80" placeholder="e.g. Dr. Noor Ali"></label>
+          <label class="wide">Allergies <input name="allergies" autocomplete="off" maxlength="300"
+            placeholder="e.g. Penicillin, or None known"></label>
+          <label class="wide">Medications <textarea name="medications" rows="2" maxlength="1000"></textarea></label>
+          <label class="wide">General notes <textarea name="notes" rows="3" maxlength="2000"></textarea></label>
+          <p class="sub wide">* required</p>
+        </div>
+        <p class="form-err" id="p-err" role="alert"></p>
+        <div class="form-actions">
+          <button type="button" class="btn-ghost" id="p-cancel">Cancel</button>
+          <button type="submit" class="btn-primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <section class="tiles">
+      <div class="tile" id="t-hr">
+        <div class="label">Heart rate</div>
+        <div class="value"><span class="num">--</span><span class="unit">bpm</span></div>
+        <div class="hint"></div>
+      </div>
+      <div class="tile" id="t-spo2">
+        <div class="label">SpO2</div>
+        <div class="value"><span class="num">--</span><span class="unit">%</span></div>
+        <div class="hint"></div>
+      </div>
+      <div class="tile" id="t-temp">
+        <div class="label">Skin temperature</div>
+        <div class="value"><span class="num">--</span><span class="unit">°C</span></div>
+        <div class="hint"></div>
+      </div>
+      <div class="tile" id="t-motion">
+        <div class="label">Motion</div>
+        <div class="value"><span class="num">--</span><span class="unit">mg</span></div>
+        <div class="hint"></div>
+      </div>
+      <div class="tile" id="t-signal">
+        <div class="label">Signal</div>
+        <div class="value"><span class="num">--</span></div>
+        <div class="hint"></div>
+      </div>
+      <div class="tile" id="t-batt">
+        <div class="label">Battery</div>
+        <div class="value"><span class="num">--</span><span class="unit">%</span></div>
+        <div class="hint"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>History</h2>
+        <div class="seg" role="group" aria-label="Time range">
+          <button type="button" data-min="5">5 min</button>
+          <button type="button" data-min="30" class="on">30 min</button>
+          <button type="button" data-min="180">3 h</button>
+          <button type="button" data-min="1440">24 h</button>
+        </div>
+      </div>
+      <div class="charts">
+        <figure><figcaption>Heart rate (bpm)</figcaption><canvas id="c-hr"></canvas></figure>
+        <figure><figcaption>SpO2 (%)</figcaption><canvas id="c-spo2"></canvas></figure>
+        <figure><figcaption>Skin temperature (°C)</figcaption><canvas id="c-temp"></canvas></figure>
+        <figure><figcaption>Motion (mg)</figcaption><canvas id="c-act"></canvas></figure>
+      </div>
+    </section>
+
+    <div class="two-col">
+      <section class="card">
+        <div class="card-head"><h2>Care notes</h2></div>
+        <form id="n-form" class="note-form">
+          <textarea name="text" rows="2" placeholder="Add a note about the patient's condition..." aria-label="Note" required maxlength="4000"></textarea>
+          <button type="submit" class="btn-primary">Add note</button>
+        </form>
+        <p class="form-err" id="n-err" role="alert"></p>
+        <ul id="notes" class="notes"></ul>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>AI patient review</h2>
+          <div class="ai-controls">
+            <label class="sr" for="ai-hours">Period</label>
+            <select id="ai-hours">
+              <option value="1">Last 1 h</option><option value="6" selected>Last 6 h</option>
+              <option value="12">Last 12 h</option><option value="24">Last 24 h</option>
+            </select>
+            <button id="ai-run" class="btn-primary" type="button">Generate review</button>
+          </div>
+        </div>
+        <p id="ai-status" class="ai-status"></p>
+        <div id="ai-out" class="ai-out" aria-live="polite"></div>
+        <p class="ai-foot">Written by an AI model from the record, notes, vitals and alerts. Not a diagnosis:
+          a clinician must check it. The patient's name and room are not sent.
+          <a href="#" id="ai-show-ctx">Show the data that is sent</a></p>
+        <pre id="ai-ctx" class="ai-ctx" hidden></pre>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head"><h2>Event log</h2></div>
+      <div class="log-wrap">
+        <table id="log">
+          <thead><tr><th>Time</th><th>Level</th><th>Event</th><th>Status</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+    </div>
+    </div>
+
+    <!-- Right side: every alert of every wristband. Several can be active at once. -->
+    <aside class="col-side card" id="notify" aria-label="Notifications">
+      <div class="card-head">
+        <h2>Notifications <span class="n-count" id="n-count" hidden></span></h2>
+      </div>
+      <div id="n-active" class="n-active"></div>
+      <p class="sub n-none" id="n-none">No active alerts.</p>
+      <h3 class="n-title">Notification log</h3>
+      <ul id="n-log" class="n-log"></ul>
+    </aside>
+  </main>
+
+  <script src="common.js?v=2026-11-30c"></script>
+  <script src="patient.js?v=2026-11-30c"></script>
+</body>
+</html>

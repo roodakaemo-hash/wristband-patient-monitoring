@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Wristband Monitor</title>
+  <link rel="stylesheet" href="style.css?v=2026-11-29e">
+</head>
+<body class="auth-page">
+  <main class="auth-card">
+    <h1>Wristband Monitor</h1>
+    <p class="sub">Early-warning support tool. Not a diagnostic device.</p>
+
+    <form id="login-form">
+      <h2>Sign in</h2>
+      <label>Username <input name="username" autocomplete="username" required maxlength="32" autofocus></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+      <p class="form-err" id="login-err" role="alert"></p>
+      <button type="submit" class="btn-primary">Sign in</button>
+      <p class="sub">Authorised staff only. Accounts are issued by the system administrator.</p>
+    </form>
+  </main>
+  <script src="login.js?v=2026-11-29e"></script>
+</body>
+</html>

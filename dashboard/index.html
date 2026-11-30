@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wristband Monitor</title>
+  <!-- ?v= forces browsers that cached an older version to load this one. Bump it after changes. -->
+  <link rel="stylesheet" href="style.css?v=2026-11-30c">
+</head>
+<body data-page="list">
+  <header>
+    <div class="title">
+      <h1>Wristband Monitor</h1>
+      <span class="sub">Early-warning support tool. Not a diagnostic device.</span>
+    </div>
+    <div class="head-right">
+      <span id="conn" class="pill pill-wait" hidden>Waiting for data</span>
+      <button id="sound" class="btn-ghost" type="button" aria-pressed="false">Sound off</button>
+      <span class="who" id="who"></span>
+      <a class="btn-ghost" id="admin-link" href="/admin.html" hidden>Admin</a>
+      <button id="logout" class="btn-ghost" type="button">Log out</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <div class="col-main">
+    <section class="card" id="devices-card">
+      <div class="card-head">
+        <h2>Wristbands</h2>
+        <div class="sim-ctl">
+          <span class="sim-status" id="sim-status" aria-live="polite"></span>
+          <button id="sim-run" class="btn-ghost" type="button" hidden>Run simulation</button>
+        </div>
+      </div>
+      <div class="log-wrap">
+        <table class="dev-table" aria-label="Wristbands in use">
+          <thead><tr><th>Wristband ID</th><th>Patient state</th><th>Name</th><th>Room</th></tr></thead>
+          <tbody id="dev-rows"></tbody>
+        </table>
+      </div>
+      <p class="sub" id="dev-hint">Select a wristband to open the patient's page: details, live values, history, notes and AI review.</p>
+    </section>
+
+    </div>
+
+    <!-- Right side: every alert of every wristband. Several can be active at once. -->
+    <aside class="col-side card" id="notify" aria-label="Notifications">
+      <div class="card-head">
+        <h2>Notifications <span class="n-count" id="n-count" hidden></span></h2>
+      </div>
+      <div id="n-active" class="n-active"></div>
+      <p class="sub n-none" id="n-none">No active alerts.</p>
+      <h3 class="n-title">Notification log</h3>
+      <ul id="n-log" class="n-log"></ul>
+    </aside>
+  </main>
+
+  <script src="common.js?v=2026-11-30c"></script>
+  <script src="list.js?v=2026-11-30c"></script>
+</body>
+</html>
