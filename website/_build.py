@@ -107,7 +107,7 @@ page("index.html", "Home", "NabdBand is a low-cost smart wristband and nursing d
       <div class="stat"><b>1 s</b><span>live updates from every wristband</span></div>
       <div class="stat"><b>4</b><span>signals: heart rate, SpO2, temperature, motion</span></div>
       <div class="stat"><b>~BHD 15</b><span>component cost per wristband</span></div>
-      <div class="stat"><b>162</b><span>automated software tests</span></div>
+      <div class="stat"><b>139</b><span>automated software tests</span></div>
     </div>
   </div>
 </section>
