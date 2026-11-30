@@ -4,7 +4,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 BRAND = "NabdBand"
-EMAIL = "info@nabdband.com"
+EMAIL = "nabdbandbh@gmail.com"
 GITHUB = "https://github.com/roodakaemo-hash/wristband-patient-monitoring"
 TEAM = [("Bandar Anas Albi", "BA", "https://www.linkedin.com/in/bandar-albi-947190453"),
         ("Osama Farooq", "OF", "https://www.linkedin.com/in/osama-farooq-b4494a40b"),
