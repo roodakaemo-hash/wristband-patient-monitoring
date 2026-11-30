@@ -6,7 +6,9 @@ HERE = Path(__file__).parent
 BRAND = "NabdBand"
 EMAIL = "info@nabdband.com"
 GITHUB = "https://github.com/roodakaemo-hash/wristband-patient-monitoring"
-TEAM = [("Bandar Anas Albi", "BA", "#"), ("Osama Farooq", "OF", "#"), ("Husain Ali Anan", "HA", "#")]
+TEAM = [("Bandar Anas Albi", "BA", "https://www.linkedin.com/in/bandar-albi-947190453"),
+        ("Osama Farooq", "OF", "https://www.linkedin.com/in/osama-farooq-b4494a40b"),
+        ("Husain Ali Anan", "HA", "https://www.linkedin.com/in/hussain-anan-868744407")]
 YEAR = 2026
 
 LOGO = ('<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="6" width="28" height="20" rx="10" fill="var(--brand)"/>'
@@ -151,7 +153,7 @@ page("index.html", "Home", "NabdBand is a low-cost smart wristband and nursing d
 
 # ---------------- About ----------------
 team = "".join(f"""<div class="card"><div class="avatar" aria-hidden="true">{ini}</div><h3>{name}</h3>
-      <div class="role">Co-founder</div><a class="li" href="{li}" rel="noopener">LinkedIn profile &rarr;</a></div>"""
+      <div class="role">Co-founder</div><a class="li" href="{li}" target="_blank" rel="noopener">LinkedIn profile &rarr;</a></div>"""
                for name, ini, li in TEAM)
 page("about.html", "About Us", f"Meet the team behind {BRAND}, our mission, vision and objectives.", f"""
 <section class="hero">
@@ -354,7 +356,7 @@ page("demo.html", "Demo", f"Watch the {BRAND} demo and explore the dashboard and
 """)
 
 # ---------------- Contact ----------------
-links = "".join(f'<li><a href="{li}" rel="noopener">{name} on LinkedIn</a></li>' for name, _, li in TEAM)
+links = "".join(f'<li><a href="{li}" target="_blank" rel="noopener">{name} on LinkedIn</a></li>' for name, _, li in TEAM)
 page("contact.html", "Contact Us", f"Contact the {BRAND} team.", f"""
 <section class="hero">
   <div class="wrap" style="display:block">
